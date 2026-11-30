@@ -80,6 +80,7 @@ from mlflow.entities.run_outputs import RunOutputs
 from mlflow.entities.run_status import RunStatus
 from mlflow.entities.run_tag import RunTag
 from mlflow.entities.scorer import ScorerVersion
+from mlflow.entities.secret_info import SecretInfo
 from mlflow.entities.session import Session
 from mlflow.entities.skill import Skill, SkillStatus
 from mlflow.entities.skill_source import (
@@ -201,6 +202,7 @@ __all__ = [
     "GatewayModelDefinition",
     "GatewayResourceType",
     "GatewaySecretInfo",
+    "SecretInfo",
     "GatewayModelLinkageType",
     "RoutingStrategy",
     "Webhook",

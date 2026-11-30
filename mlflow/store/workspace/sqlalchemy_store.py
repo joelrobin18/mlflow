@@ -29,9 +29,9 @@ from mlflow.store.tracking.dbmodels.models import (
     SqlGatewayEndpoint,
     SqlGatewayGuardrail,
     SqlGatewayModelDefinition,
-    SqlGatewaySecret,
     SqlJob,
     SqlMCPServer,
+    SqlSecret,
     SqlSkill,
     SqlSkillVersion,
 )
@@ -61,7 +61,7 @@ _WORKSPACE_ROOT_MODELS = [
     SqlExperiment,
     SqlEvaluationDataset,
     SqlWebhook,
-    SqlGatewaySecret,
+    SqlSecret,
     SqlGatewayEndpoint,
     SqlGatewayModelDefinition,
     SqlGatewayBudgetPolicy,
@@ -356,7 +356,7 @@ class SqlAlchemyStore(AbstractStore):
         """
         conflicts: list[str] = []
         for model in _WORKSPACE_ROOT_MODELS:
-            if model is SqlGatewaySecret:
+            if model is SqlSecret:
                 # `secrets` has no `name` column. Unique on (workspace, secret_name).
                 overlapping = (
                     session

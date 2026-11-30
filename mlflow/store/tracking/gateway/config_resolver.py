@@ -16,7 +16,7 @@ from mlflow.store.tracking.dbmodels.models import (
     SqlGatewayEndpoint,
     SqlGatewayEndpointBinding,
     SqlGatewayModelDefinition,
-    SqlGatewaySecret,
+    SqlSecret,
 )
 from mlflow.store.tracking.gateway.entities import GatewayEndpointConfig, GatewayModelConfig
 from mlflow.store.tracking.sqlalchemy_store import SqlAlchemyStore
@@ -104,7 +104,7 @@ def get_resource_endpoint_configs(
 
                 sql_secret = store._get_entity_or_raise(
                     session,
-                    SqlGatewaySecret,
+                    SqlSecret,
                     {"secret_id": sql_model_def.secret_id},
                     "GatewaySecret",
                 )
@@ -227,7 +227,7 @@ def get_endpoint_config(
 
             sql_secret = store._get_entity_or_raise(
                 session,
-                SqlGatewaySecret,
+                SqlSecret,
                 {"secret_id": sql_model_def.secret_id},
                 "GatewaySecret",
             )

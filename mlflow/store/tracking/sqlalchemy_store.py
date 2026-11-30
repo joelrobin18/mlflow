@@ -25,8 +25,6 @@ from sqlalchemy.orm import Query, Session, aliased, defer, joinedload, selectinl
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.selectable import Select, Subquery
 
-from mlflow.utils.crypto import KEKManager, _decrypt_secret
-
 _SqlAlchemyStatement = TypeVar("_SqlAlchemyStatement", Select, Query)
 
 import mlflow.store.db.utils
@@ -156,7 +154,6 @@ from mlflow.store.tracking.dbmodels.models import (
     SqlExperimentTag,
     SqlGatewayEndpoint,
     SqlGatewayEndpointBinding,
-    SqlGatewaySecret,
     SqlInput,
     SqlInputTag,
     SqlIssue,
@@ -192,6 +189,7 @@ from mlflow.store.tracking.gateway.sqlalchemy_mixin import SqlAlchemyGatewayStor
 from mlflow.store.tracking.mcp_server_registry.sqlalchemy_mixin import (
     SqlAlchemyMCPServerRegistryMixin,
 )
+from mlflow.store.tracking.secrets.sqlalchemy_mixin import SqlAlchemySecretsStoreMixin
 from mlflow.store.tracking.skill_registry.sqlalchemy_mixin import (
     SqlAlchemySkillRegistryMixin,
 )
@@ -390,6 +388,7 @@ def _get_search_traces_timeout_seconds() -> float | None:
 class SqlAlchemyStore(
     SqlAlchemySkillRegistryMixin,
     SqlAlchemyMCPServerRegistryMixin,
+    SqlAlchemySecretsStoreMixin,
     SqlAlchemyGatewayStoreMixin,
     AbstractStore,
 ):
@@ -9557,36 +9556,6 @@ class SqlAlchemyStore(
                 resource_type=resource_type, resource_id=resource_id
             ),
         ).delete(synchronize_session=False)
-
-    def _get_decrypted_secret(self, secret_id: str) -> dict[str, Any]:
-        """
-        Get decrypted secret value by ID.
-
-        This is a privileged operation that decrypts a secret stored in the database.
-        It should only be called server-side and never exposed to clients.
-
-        Args:
-            secret_id: ID of the secret to decrypt.
-
-        Returns:
-            Decrypted secret value as a dict.
-        """
-        with self.ManagedSessionMaker() as session:
-            sql_secret = self._get_entity_or_raise(
-                session,
-                SqlGatewaySecret,
-                {"secret_id": secret_id},
-                "GatewaySecret",
-            )
-
-            kek_manager = KEKManager()
-            return _decrypt_secret(
-                encrypted_value=sql_secret.encrypted_value,
-                wrapped_dek=sql_secret.wrapped_dek,
-                kek_manager=kek_manager,
-                secret_id=sql_secret.secret_id,
-                secret_name=sql_secret.secret_name,
-            )
 
     # ------------------------------------------------------------------
     # Label schemas: see mlflow/genai/label_schemas/ for the entity
