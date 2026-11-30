@@ -1,4 +1,4 @@
-import { jest, describe, beforeAll, beforeEach, test, expect } from '@jest/globals';
+import { jest, describe, beforeAll, beforeEach, afterEach, test, expect } from '@jest/globals';
 import type { DefaultBodyType, PathParams, ResponseResolver, RestRequest, RestContext } from 'msw';
 import { rest } from 'msw';
 import { setupServer } from '../../../common/utils/setup-msw';
@@ -13,6 +13,7 @@ import { IntlProvider } from 'react-intl';
 import { DesignSystemProvider } from '@databricks/design-system';
 import { QueryClient, QueryClientProvider } from '@mlflow/mlflow/src/common/utils/reactQueryHooks';
 import { shouldEnableNewEvalRunsUi } from '../../../common/utils/FeatureUtils';
+import { mockEvalRunsHeaderCellLayout } from './ExperimentEvaluationRunsTable.test-utils';
 
 jest.mock('../../../common/utils/FeatureUtils', () => ({
   ...jest.requireActual<typeof import('../../../common/utils/FeatureUtils')>('../../../common/utils/FeatureUtils'),
@@ -134,6 +135,10 @@ describe('ExperimentEvaluationRunsPage new eval runs UI flows', () => {
     server.resetHandlers();
     window.localStorage.clear();
     jest.mocked(shouldEnableNewEvalRunsUi).mockReturnValue(true);
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
   });
 
   test('keeps chart assessment selections separate by experiment', async () => {
@@ -436,5 +441,32 @@ describe('ExperimentEvaluationRunsPage new eval runs UI flows', () => {
 
     expect(screen.queryByText('No evaluation runs in this time range')).not.toBeInTheDocument();
     expect(screen.queryByAltText('No runs found')).not.toBeInTheDocument();
+  });
+
+  test('scrolls a column switched on from the Display menu into view, and leaves the scroll alone on hide', async () => {
+    const visibleWidth = 300;
+    mockEvalRunsHeaderCellLayout({ visibleWidth, columnWidth: 100 });
+    const run = createMockRun({ index: 0, metrics: [['accuracy', 0.9]] });
+    useSearchHandler((_req, res, ctx) =>
+      res(ctx.json({ runs: [{ ...run, data: { ...run.data, params: [{ key: 'model', value: 'gpt-4o' }] } }] })),
+    );
+    renderTestComponent();
+    const table = await prepareTable();
+    await within(table).findByText('Test Run 0');
+    const getHeaderCell = (label: string) =>
+      within(table)
+        .getAllByRole('columnheader')
+        .find((header) => header.textContent?.startsWith(label));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Display' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Columns/ }));
+    fireEvent.click(await screen.findByRole('menuitemcheckbox', { name: 'model' }));
+
+    expect(getHeaderCell('model')?.getBoundingClientRect()).toMatchObject({ right: visibleWidth });
+
+    const revealedScrollLeft = table.scrollLeft;
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'accuracy' }));
+    expect(getHeaderCell('accuracy')).toBeUndefined();
+    expect(table.scrollLeft).toBe(revealedScrollLeft);
   });
 });

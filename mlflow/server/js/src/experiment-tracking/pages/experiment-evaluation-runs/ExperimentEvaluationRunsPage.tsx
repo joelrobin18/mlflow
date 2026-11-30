@@ -118,6 +118,16 @@ const ExperimentEvaluationRunsPageImpl = ({ baseline }: { baseline?: EvalRunsBas
   const [selectedColumns, setSelectedColumns] = useState<{ [key: string]: boolean }>(() =>
     getEvalRunsBaseSelectionState(enableNewEvalRunsUi),
   );
+  // A column switched on from the column selector can land past the table's visible width (e.g. under
+  // the traces pane in the split view), so the table scrolls these into view.
+  const [columnIdsToReveal, setColumnIdsToReveal] = useState<string[]>([]);
+  const setSelectedColumnsFromSelector = useCallback(
+    (columns: { [key: string]: boolean }) => {
+      setColumnIdsToReveal(Object.keys(columns).filter((column) => columns[column] && !selectedColumns[column]));
+      setSelectedColumns(columns);
+    },
+    [selectedColumns],
+  );
 
   const queryClient = useQueryClient();
   const enableImprovedComparison = shouldEnableImprovedEvalRunsComparison();
@@ -569,7 +579,7 @@ const ExperimentEvaluationRunsPageImpl = ({ baseline }: { baseline?: EvalRunsBas
         rowSelection={rowSelection}
         setRowSelection={updateRowSelection}
         selectedColumns={selectedColumns}
-        setSelectedColumns={setSelectedColumns}
+        setSelectedColumns={setSelectedColumnsFromSelector}
         filters={filters}
         setDatePreset={setDatePreset}
         setClauses={setClauses}
@@ -611,7 +621,7 @@ const ExperimentEvaluationRunsPageImpl = ({ baseline }: { baseline?: EvalRunsBas
         rowSelection={rowSelection}
         setRowSelection={setRowSelection}
         selectedColumns={selectedColumns}
-        setSelectedColumns={setSelectedColumns}
+        setSelectedColumns={setSelectedColumnsFromSelector}
         groupByConfig={groupBy}
         setGroupByConfig={setGroupBy}
         viewMode={viewMode}
@@ -632,6 +642,7 @@ const ExperimentEvaluationRunsPageImpl = ({ baseline }: { baseline?: EvalRunsBas
       uniqueColumns={uniqueColumns}
       selectedColumns={selectedColumns}
       setSelectedColumns={setSelectedColumns}
+      columnIdsToReveal={columnIdsToReveal}
       sorting={enableNewEvalRunsUi ? evalRunsSorting : undefined}
       onSortingChange={enableNewEvalRunsUi ? setEvalRunsSorting : undefined}
       selectedRunUuid={
