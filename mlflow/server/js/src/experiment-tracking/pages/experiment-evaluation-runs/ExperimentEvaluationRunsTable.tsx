@@ -25,7 +25,16 @@ import { flexRender, getCoreRowModel, getExpandedRowModel, getSortedRowModel } f
 import type { ExpandedState, Row, RowSelectionState } from '@tanstack/react-table';
 import { ExperimentEvaluationRunsTableRow } from './ExperimentEvaluationRunsTableRow';
 import type { DatasetWithRunType } from '../../components/experiment-page/components/runs/ExperimentViewDatasetDrawer';
-import { useCallback, useMemo, useRef, useState, forwardRef, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  forwardRef,
+  type CSSProperties,
+} from 'react';
 import { KeyedValueCell, SortableHeaderCell } from './ExperimentEvaluationRunsTableCellRenderers';
 import {
   getEvalRunCellValueBasedOnColumn,
@@ -70,6 +79,21 @@ const pinBaselineData = (data: RunEntityOrGroupData[], baselineRun: RunEntity): 
 // localStorage version for persisted column widths — bump when the column set or sizing scheme changes.
 const EVAL_RUNS_COLUMN_SIZING_STORAGE_VERSION = 2;
 
+// Scrolls `container` horizontally by the least amount that shows all `cells`, keeping the leftmost one
+// in view when they don't fit together.
+const scrollCellsIntoView = (container: HTMLElement, cells: HTMLElement[]) => {
+  // `clientWidth` excludes the vertical scrollbar, which would otherwise cover the right edge.
+  const visibleLeft = container.getBoundingClientRect().left + container.clientLeft;
+  const visibleRight = visibleLeft + container.clientWidth;
+  const cellsLeft = Math.min(...cells.map((cell) => cell.getBoundingClientRect().left));
+  const cellsRight = Math.max(...cells.map((cell) => cell.getBoundingClientRect().right));
+  if (cellsRight > visibleRight) {
+    container.scrollLeft += Math.min(cellsRight - visibleRight, cellsLeft - visibleLeft);
+  } else if (cellsLeft < visibleLeft) {
+    container.scrollLeft -= visibleLeft - cellsLeft;
+  }
+};
+
 export interface ExperimentEvaluationRunsTableProps {
   data: RunEntityOrGroupData[];
   /** New UI: the experiment's baseline run, pinned to the top of the table. */
@@ -79,6 +103,8 @@ export interface ExperimentEvaluationRunsTableProps {
   // The header menu's "Hide column" flips a column off in this shared state (same state the column
   // selector drives). Optional so read-only callers and tests can omit it.
   setSelectedColumns?: (columns: { [key: string]: boolean }) => void;
+  /** Columns the user just switched on; the table scrolls horizontally to bring them into view. */
+  columnIdsToReveal?: string[];
   /** Controlled sort state (the new UI keeps it in the URL); local state is used when omitted. */
   sorting?: SortingState;
   onSortingChange?: OnChangeFn<SortingState>;
@@ -108,6 +134,7 @@ export const ExperimentEvaluationRunsTable = forwardRef<HTMLDivElement, Experime
       uniqueColumns,
       selectedColumns,
       setSelectedColumns = () => {},
+      columnIdsToReveal,
       sorting: controlledSorting,
       onSortingChange,
       onFilterByColumn,
@@ -128,6 +155,9 @@ export const ExperimentEvaluationRunsTable = forwardRef<HTMLDivElement, Experime
     ref,
   ) => {
     const { theme } = useDesignSystemTheme();
+    const tableRef = useRef<HTMLDivElement>(null);
+    useImperativeHandle(ref, () => tableRef.current as HTMLDivElement);
+    const headerCellsRef = useRef(new Map<string, HTMLDivElement>());
     const pinnedBaselineRun = enableNewEvalRunsUi ? baselineRun : undefined;
     const data = useMemo(
       () => (pinnedBaselineRun ? pinBaselineData(dataProp, pinnedBaselineRun) : dataProp),
@@ -288,6 +318,21 @@ export const ExperimentEvaluationRunsTable = forwardRef<HTMLDivElement, Experime
     // Clamp-and-persist column widths on resize settle (no-op when resizing is disabled).
     useColumnSizingPersistence(table, setPersistedColumnSizing);
 
+    // A request made before this table mounted (e.g. before switching to the charts layout, which
+    // remounts the table) is stale and must not scroll it.
+    const handledColumnIdsToRevealRef = useRef(columnIdsToReveal);
+    // Layout effect so the revealed columns are already in view on the first paint that shows them.
+    useLayoutEffect(() => {
+      if (columnIdsToReveal === handledColumnIdsToRevealRef.current) {
+        return;
+      }
+      handledColumnIdsToRevealRef.current = columnIdsToReveal;
+      const cells = (columnIdsToReveal ?? []).flatMap((columnId) => headerCellsRef.current.get(columnId) ?? []);
+      if (tableRef.current && cells.length > 0) {
+        scrollCellsIntoView(tableRef.current, cells);
+      }
+    }, [columnIdsToReveal]);
+
     const leafHeaders = table.getLeafHeaders();
     const tableSizeVariables = enableNewEvalRunsUi
       ? EVAL_RUNS_COLUMN_SIZING.buildTableSizeVariables(
@@ -369,13 +414,20 @@ export const ExperimentEvaluationRunsTable = forwardRef<HTMLDivElement, Experime
       (hasExpandableRows ? theme.spacing.lg + theme.spacing.sm : 0);
 
     return (
-      <Table css={{ flex: 1 }} style={tableSizeVariables} scrollable onScroll={onScroll} ref={ref}>
+      <Table css={{ flex: 1 }} style={tableSizeVariables} scrollable onScroll={onScroll} ref={tableRef}>
         <TableRow isHeader style={headerRowStyle}>
           {leafHeaders.map((header) => {
             const label = flexRender(header.column.columnDef.header, header.getContext());
             return (
               <TableHeader
                 key={header.id}
+                ref={(cell: HTMLDivElement | null) => {
+                  if (cell) {
+                    headerCellsRef.current.set(header.column.id, cell);
+                  } else {
+                    headerCellsRef.current.delete(header.column.id);
+                  }
+                }}
                 css={
                   enableNewEvalRunsUi
                     ? newUiHeaderCss

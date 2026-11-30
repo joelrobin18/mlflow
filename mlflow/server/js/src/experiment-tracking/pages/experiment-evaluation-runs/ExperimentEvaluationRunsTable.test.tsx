@@ -1,4 +1,4 @@
-import { jest, describe, beforeEach, test, expect } from '@jest/globals';
+import { jest, describe, beforeEach, afterEach, test, expect } from '@jest/globals';
 import type { TableOptions } from '@tanstack/react-table';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +16,7 @@ import {
   getEvalRunsBaseSelectionState,
 } from './ExperimentEvaluationRunsTable.constants';
 import { createEvalRunsTableKeyedColumnKey } from './ExperimentEvaluationRunsTable.utils';
+import { mockEvalRunsHeaderCellLayout } from './ExperimentEvaluationRunsTable.test-utils';
 import type { ExperimentEvaluationRunsGroupData, RunEntityOrGroupData } from './ExperimentEvaluationRunsPage.utils';
 import type { RunEntityWithChildren } from '../../types';
 import { RunGroupingMode } from '../../components/experiment-page/utils/experimentPage.row-types';
@@ -145,6 +146,7 @@ const renderTable = ({
   initialEntries,
   baselineRun,
   extraRoutes = [],
+  columnIdsToReveal,
 }: {
   data: RunEntityOrGroupData[];
   enableNewEvalRunsUi?: boolean;
@@ -157,8 +159,9 @@ const renderTable = ({
   initialEntries?: string[];
   baselineRun?: RunEntityWithChildren;
   extraRoutes?: ReturnType<typeof testRoute>[];
+  columnIdsToReveal?: string[];
 }) => {
-  const table = (tableData: RunEntityOrGroupData[]) => (
+  const table = (tableData: RunEntityOrGroupData[], columns = { selectedColumns, columnIdsToReveal }) => (
     <IntlProvider locale="en">
       <DesignSystemProvider>
         <ExperimentEvaluationRunsRowVisibilityProvider>
@@ -171,11 +174,12 @@ const renderTable = ({
                   {...(baselineRun ? { baselineRun } : {})}
                   uniqueColumns={uniqueColumns}
                   selectedColumns={
-                    selectedColumns ?? {
+                    columns.selectedColumns ?? {
                       ...getEvalRunsBaseSelectionState(enableNewEvalRunsUi),
                       ...Object.fromEntries(uniqueColumns.map((column) => [column, true])),
                     }
                   }
+                  columnIdsToReveal={columns.columnIdsToReveal}
                   setSelectedRunUuid={setSelectedRunUuid}
                   setSelectedColumns={setSelectedColumns}
                   isLoading={false}
@@ -197,7 +201,12 @@ const renderTable = ({
     </IntlProvider>
   );
   const result = render(table(data));
-  return { ...result, rerenderWithData: (nextData: RunEntityOrGroupData[]) => result.rerender(table(nextData)) };
+  return {
+    ...result,
+    rerenderWithData: (nextData: RunEntityOrGroupData[]) => result.rerender(table(nextData)),
+    rerenderWithColumns: (nextColumns: { selectedColumns: { [key: string]: boolean }; columnIdsToReveal: string[] }) =>
+      result.rerender(table(data, nextColumns)),
+  };
 };
 
 describe('ExperimentEvaluationRunsTable baseline', () => {
@@ -909,5 +918,65 @@ describe('ExperimentEvaluationRunsTable column sizing', () => {
     expect(
       capturedTableOptions!.columns.find((column) => column.id === EvalRunsTableColumnId.runName)?.size,
     ).toBeUndefined();
+  });
+});
+
+describe('ExperimentEvaluationRunsTable revealing columns', () => {
+  const visibleWidth = 300;
+  const hiddenParamAndTag = {
+    ...getEvalRunsBaseSelectionState(true),
+    [metricColumn]: true,
+    [paramColumn]: false,
+    [tagColumn]: false,
+  };
+  const renderWithHiddenParamAndTag = (overrides: Partial<Parameters<typeof renderTable>[0]> = {}) =>
+    renderTable({
+      data: [makeRun('run-1')],
+      enableNewEvalRunsUi: true,
+      uniqueColumns: [metricColumn, paramColumn, tagColumn],
+      selectedColumns: hiddenParamAndTag,
+      ...overrides,
+    });
+  const getHeaderCellRect = (label: string) => {
+    const cell = screen.getAllByRole('columnheader').find((header) => header.textContent?.startsWith(label));
+    return cell!.getBoundingClientRect();
+  };
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test('scrolls a column switched on past the visible width into view', () => {
+    mockEvalRunsHeaderCellLayout({ visibleWidth, columnWidth: 100 });
+    const { rerenderWithColumns } = renderWithHiddenParamAndTag();
+
+    rerenderWithColumns({
+      selectedColumns: { ...hiddenParamAndTag, [paramColumn]: true },
+      columnIdsToReveal: [paramColumn],
+    });
+
+    expect(getHeaderCellRect('model')).toMatchObject({ left: visibleWidth - 100, right: visibleWidth });
+  });
+
+  test('keeps the leftmost revealed column in view when the revealed columns do not fit together', () => {
+    mockEvalRunsHeaderCellLayout({ visibleWidth, columnWidth: 200 });
+    const { rerenderWithColumns } = renderWithHiddenParamAndTag();
+
+    rerenderWithColumns({
+      selectedColumns: { ...hiddenParamAndTag, [paramColumn]: true, [tagColumn]: true },
+      columnIdsToReveal: [paramColumn, tagColumn],
+    });
+
+    expect(getHeaderCellRect('model')).toMatchObject({ left: 0, right: 200 });
+  });
+
+  test('ignores a reveal request made before the table mounted', () => {
+    mockEvalRunsHeaderCellLayout({ visibleWidth, columnWidth: 100 });
+    renderWithHiddenParamAndTag({
+      selectedColumns: { ...hiddenParamAndTag, [paramColumn]: true },
+      columnIdsToReveal: [paramColumn],
+    });
+
+    expect(screen.getByRole('table').scrollLeft).toBe(0);
   });
 });
