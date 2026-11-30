@@ -107,6 +107,7 @@ export interface EditEndpointFormRendererProps {
   errorMessage: string | null;
   endpoint: Endpoint | undefined;
   existingEndpoints: Endpoint[] | undefined;
+  hasTraces?: boolean;
   isFormComplete: boolean;
   hasChanges: boolean;
   onSubmit: (values: EditEndpointFormData) => Promise<void>;
@@ -124,6 +125,7 @@ export const EditEndpointFormRenderer = ({
   errorMessage,
   endpoint,
   existingEndpoints,
+  hasTraces = false,
   isFormComplete,
   hasChanges,
   onSubmit,
@@ -256,6 +258,7 @@ export const EditEndpointFormRenderer = ({
           <EditableEndpointName
             endpoint={endpoint}
             existingEndpoints={existingEndpoints}
+            hasTraces={hasTraces}
             onNameUpdate={onNameUpdate}
             isSubmitting={isSubmitting}
           />
