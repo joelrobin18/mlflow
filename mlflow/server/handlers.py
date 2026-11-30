@@ -7043,12 +7043,16 @@ def _upsert_online_scoring_config():
 
 # =============================================================================
 # Secrets Management Handlers
+#
+# Secrets ("LLM connections" in the UI) are a general-purpose store for model provider
+# credentials shared by the AI Gateway, issue detection, and other features, so these handlers
+# (and the provider metadata handlers they rely on) stay available when the AI Gateway is
+# disabled.
 # =============================================================================
 
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _create_gateway_secret():
     request_message = _get_request_message(
         CreateGatewaySecret(),
@@ -7080,7 +7084,6 @@ def _create_gateway_secret():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _get_gateway_secret_info():
     request_message = _get_request_message(
         GetGatewaySecretInfo(),
@@ -7096,7 +7099,6 @@ def _get_gateway_secret_info():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _update_gateway_secret():
     request_message = _get_request_message(
         UpdateGatewaySecret(),
@@ -7127,7 +7129,6 @@ def _update_gateway_secret():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _delete_gateway_secret():
     request_message = _get_request_message(
         DeleteGatewaySecret(),
@@ -7142,7 +7143,6 @@ def _delete_gateway_secret():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _list_gateway_secrets():
     request_message = _get_request_message(
         ListGatewaySecretInfos(),
@@ -8243,7 +8243,6 @@ def _get_server_info():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _list_supported_providers():
     try:
         providers = get_all_providers()
@@ -8254,7 +8253,6 @@ def _list_supported_providers():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _list_supported_models():
     try:
         provider_filter = request.args.get("provider")
@@ -8266,7 +8264,6 @@ def _list_supported_models():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _get_provider_config():
     from mlflow.utils.providers import has_env_credentials
 
@@ -8287,7 +8284,6 @@ def _get_provider_config():
 
 @catch_mlflow_exception
 @_disable_if_artifacts_only
-@_disable_if_gateway_disabled
 def _get_secrets_config():
     using_default_passphrase = not os.environ.get(CRYPTO_KEK_PASSPHRASE_ENV_VAR)
     return jsonify({
