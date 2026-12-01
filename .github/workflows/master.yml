@@ -23,6 +23,8 @@ on:
     branches:
       - master
       - branch-[0-9]+.[0-9]+
+  # Fork-only: `pull_request` runs don't start on joelrobin18/mlflow, so runs are started manually.
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
@@ -131,10 +133,12 @@ jobs:
           GROUP: ${{ matrix.group }}
         run: |
           source dev/setup-ssh.sh
+          uv run --no-sync python -c 'import os, psutil; print(f"logical CPUs: {os.cpu_count()}, physical cores: {psutil.cpu_count(logical=False)}")'
           # `--serial` filters the collected tests before `--splits`/`--group` shards them, so
           # the parallel and serial shards partition the suite independently.
           COMMON_ARGS=(
             --splits="$SPLITS" --group="$GROUP"
+            --store-durations="durations/python-$MODE-$GROUP.json"
             --quiet --requires-ssh --ignore-flavors
             --ignore=tests/examples
             --ignore=tests/evaluate
@@ -155,6 +159,14 @@ jobs:
           # tests that uses normal SparkSession instead of remote SparkSession
           uv run --no-sync --with 'databricks-agents,databricks-connect' \
             pytest tests/utils/test_requirements_utils.py::test_infer_pip_requirements_on_databricks_agents
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: durations-python-${{ matrix.mode }}-${{ matrix.group }}
+          path: durations/
+          if-no-files-found: warn
+          retention-days: 14
 
   database:
     runs-on: ubuntu-24.04
@@ -289,7 +301,16 @@ jobs:
           SPLITS: ${{ matrix.splits }}
           GROUP: ${{ matrix.group }}
         run: |
-          uv run --no-sync pytest --splits=$SPLITS --group=$GROUP tests/models
+          uv run --no-sync pytest --splits=$SPLITS --group=$GROUP \
+            --store-durations="durations/models-$GROUP.json" tests/models
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: durations-models-${{ matrix.group }}
+          path: durations/
+          if-no-files-found: warn
+          retention-days: 14
 
   evaluate:
     runs-on: ubuntu-24.04
@@ -324,12 +345,22 @@ jobs:
           SPLITS: ${{ matrix.splits }}
           GROUP: ${{ matrix.group }}
         run: |
-          uv run --no-sync pytest --splits=$SPLITS --group=$GROUP tests/evaluate --ignore=tests/evaluate/test_default_evaluator_delta.py
+          uv run --no-sync pytest --splits=$SPLITS --group=$GROUP \
+            --store-durations="durations/evaluate-$GROUP.json" \
+            tests/evaluate --ignore=tests/evaluate/test_default_evaluator_delta.py
       - name: Run tests with delta
         # Not covered by `--splits`, so run it in one shard only.
         if: matrix.group == 1
         run: |
           uv run --no-sync pytest tests/evaluate/test_default_evaluator_delta.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: durations-evaluate-${{ matrix.group }}
+          path: durations/
+          if-no-files-found: warn
+          retention-days: 14
 
   genai:
     runs-on: ubuntu-24.04
@@ -434,7 +465,16 @@ jobs:
           GROUP: ${{ matrix.group }}
         run: |
           uv run --no-sync pytest --splits=$SPLITS --group=$GROUP --durations=30 \
+            --store-durations="durations/pyfunc-$GROUP.json" \
             tests/pyfunc tests/types --ignore tests/pyfunc/test_spark_connect.py
 
           # test_spark_connect.py fails if it's run with other tests, so run it separately.
           uv run --no-sync pytest tests/pyfunc/test_spark_connect.py
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: durations-pyfunc-${{ matrix.group }}
+          path: durations/
+          if-no-files-found: warn
+          retention-days: 14

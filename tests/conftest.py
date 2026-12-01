@@ -178,6 +178,15 @@ def pytest_addoption(parser):
         ),
     )
     parser.addoption(
+        "--store-durations",
+        default=None,
+        metavar="PATH",
+        help=(
+            "Write each test's total setup + call + teardown duration (seconds, keyed by "
+            "nodeid) to PATH as JSON when the session finishes."
+        ),
+    )
+    parser.addoption(
         "--profile",
         default=None,
         help=(
@@ -258,6 +267,23 @@ class TestResult:
 
 
 _test_results: list[TestResult] = []
+
+# Filled from `pytest_runtest_logreport`, not `_test_results`: under pytest-xdist only the
+# controller writes `--store-durations`, and it sees the workers' reports but not their
+# `pytest_runtest_protocol` calls.
+_test_durations: defaultdict[str, float] = defaultdict(float)
+
+
+def pytest_runtest_logreport(report: pytest.TestReport):
+    _test_durations[report.nodeid] += report.duration
+
+
+def pytest_sessionfinish(session: pytest.Session):
+    path = session.config.getoption("--store-durations")
+    if path and not hasattr(session.config, "workerinput"):
+        durations = {nodeid: round(d, 3) for nodeid, d in sorted(_test_durations.items())}
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(durations, indent=0))
 
 
 @dataclass
@@ -395,6 +421,7 @@ def fetch_profile_tests() -> set[str]:
 def pytest_sessionstart(session):
     # Clear duration tracking state at the start of each session
     _test_results.clear()
+    _test_durations.clear()
     _profile_results.clear()
     _RESOURCE_HEAVY_TESTS.clear()
     _RESOURCE_USAGE.snapshot()
