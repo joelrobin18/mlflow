@@ -1,4 +1,5 @@
 import cProfile
+import heapq
 import inspect
 import io
 import json
@@ -721,9 +722,72 @@ def pytest_collection_modifyitems(session, config, items):
     elif serial_mode == "only":
         items[:] = [item for item in items if _is_serial_item(item)]
 
+    durations = _load_test_durations()
+
     # Select the tests to run based on the group and splits
     if (splits := config.getoption("--splits")) and (group := config.getoption("--group")):
-        items[:] = items[(group - 1) :: splits]
+        if durations:
+            items[:] = _split_by_duration(items, splits, group, durations)
+        else:
+            items[:] = items[(group - 1) :: splits]
+
+    if durations and os.environ.get("PYTEST_XDIST_WORKER"):
+        _order_scopes_slowest_first(items, durations)
+
+
+# Recorded CI durations (see `dev/update_test_durations.py`). A small share of tests takes most
+# of the time (e.g. `models` tests that build Docker images or virtualenvs), so balancing shards
+# by test count leaves some shards far slower than others.
+_TEST_DURATIONS_PATH = Path(__file__).parent / "test_durations.json"
+
+
+def _load_test_durations() -> dict | None:
+    try:
+        return json.loads(_TEST_DURATIONS_PATH.read_text())
+    except FileNotFoundError:
+        return None
+
+
+def _item_weight(nodeid: str, durations: dict) -> float:
+    if (seconds := durations["tests"].get(nodeid)) is not None:
+        return seconds
+    return durations["files"].get(nodeid.split("::", 1)[0], durations["default"])
+
+
+def _split_by_duration(items, splits: int, group: int, durations: dict):
+    """
+    Longest-processing-time-first: give each test, slowest first, to the shard with the least
+    total time so far. Every shard computes the same assignment from the same collection.
+    """
+    weights = [_item_weight(item.nodeid, durations) for item in items]
+    loads = [(0.0, index) for index in range(splits)]
+    assignment = [0] * len(items)
+    # `sorted` is stable, so tests with equal weights keep their collection order.
+    for i in sorted(range(len(items)), key=lambda i: -weights[i]):
+        load, index = heapq.heappop(loads)
+        assignment[i] = index
+        heapq.heappush(loads, (load + weights[i], index))
+    # Keep collection order within the shard; some tests rely on it.
+    return [item for item, index in zip(items, assignment) if index == group - 1]
+
+
+def _order_scopes_slowest_first(items, durations: dict) -> None:
+    """
+    With `--no-loadscope-reorder`, `--dist loadscope` hands out scopes in collection order.
+    Its default order (most tests first) runs modules with a few slow tests last, so one
+    worker is still busy after the others finish. Starting the slowest scopes first avoids that.
+    """
+
+    def scope(item) -> str:
+        # Matches how `--dist loadscope` groups tests (`LoadScopeScheduling._split_scope`).
+        return item.nodeid.rsplit("::", 1)[0]
+
+    scope_seconds: defaultdict[str, float] = defaultdict(float)
+    first_index: dict[str, int] = {}
+    for i, item in enumerate(items):
+        scope_seconds[scope(item)] += _item_weight(item.nodeid, durations)
+        first_index.setdefault(scope(item), i)
+    items.sort(key=lambda item: (-scope_seconds[scope(item)], first_index[scope(item)]))
 
 
 @pytest.hookimpl(hookwrapper=True)

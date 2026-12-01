@@ -122,6 +122,8 @@ jobs:
       - uses: ./.github/actions/cache-hf
         if: matrix.mode == 'serial'
       - name: Import check
+        # Every `python` shard installs the same environment, so one shard is enough.
+        if: matrix.mode == 'serial' && matrix.group == 1
         run: |
           # `-I` is used to avoid importing modules from user-specific site-packages
           # that might conflict with the built-in modules (e.g. `types`).
@@ -147,7 +149,10 @@ jobs:
             tests
           )
           if [[ "$MODE" == "parallel" ]]; then
-            uv run --no-sync pytest --serial=exclude -n auto --dist loadscope "${COMMON_ARGS[@]}"
+            # `-n auto` counts physical cores (2 on these 4-vCPU runners); `logical` uses all 4.
+            # `--no-loadscope-reorder` keeps the slowest-scope-first order from `tests/conftest.py`.
+            uv run --no-sync pytest --serial=exclude -n logical --dist loadscope --no-loadscope-reorder \
+              "${COMMON_ARGS[@]}"
           else
             uv run --no-sync pytest --serial=only "${COMMON_ARGS[@]}"
           fi
@@ -468,8 +473,11 @@ jobs:
             --store-durations="durations/pyfunc-$GROUP.json" \
             tests/pyfunc tests/types --ignore tests/pyfunc/test_spark_connect.py
 
-          # test_spark_connect.py fails if it's run with other tests, so run it separately.
-          uv run --no-sync pytest tests/pyfunc/test_spark_connect.py
+          # test_spark_connect.py fails if it's run with other tests, so run it separately,
+          # in one shard only.
+          if [[ "$GROUP" == 1 ]]; then
+            uv run --no-sync pytest tests/pyfunc/test_spark_connect.py
+          fi
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
